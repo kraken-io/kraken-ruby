@@ -1,0 +1,32 @@
+AllCops:
+  # The gem supports Ruby 2.1, so newer syntax is not allowed.
+  TargetRubyVersion: 2.1
+  NewCops: enable
+  SuggestExtensions: false
+  Exclude:
+    - '.matrix/**/*'
+    - 'vendor/**/*'
+
+Layout/LineLength:
+  Max: 120
+
+Metrics:
+  Enabled: false
+
+# Keeps old Ruby and RuboCop happy across the whole supported range.
+Style/FrozenStringLiteralComment:
+  Enabled: false
+
+Naming/FileName:
+  Exclude:
+    - 'lib/kraken-io.rb'
+
+Style/Documentation:
+  AllowedConstants:
+    - Kraken
+  Exclude:
+    - 'spec/**/*'
+
+# IO#wait_readable is not available on the oldest Rubies.
+Lint/IncompatibleIoSelectWithFiberScheduler:
+  Enabled: false

@@ -1,0 +1,35 @@
+name: Publish to RubyGems
+
+# Runs when a GitHub Release is published. Pushes with RubyGems trusted
+# publishing (OIDC), so no API key is stored in the repository.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: rubygems
+      url: https://rubygems.org/gems/kraken-io
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0'
+      - name: Tag must match the gem version
+        run: |
+          version=$(ruby -Ilib -e 'require "kraken-io/version"; print Kraken::VERSION')
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "Release tag $GITHUB_REF_NAME does not match Kraken::VERSION ($version)"
+            exit 1
+          fi
+      - run: gem install --no-document rspec && rspec
+      - run: gem build --strict kraken-io.gemspec
+      - uses: rubygems/configure-rubygems-credentials@v1.0.0
+      - run: gem push kraken-io-*.gem

@@ -17,3 +17,9 @@ Gemfile.lock
 .yardoc
 _yardoc
 doc/
+
+# Local credentials for the live tests
+.env
+
+# Test matrix gem installs
+.matrix/
