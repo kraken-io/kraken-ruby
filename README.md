@@ -429,10 +429,13 @@ Most code written for 0.1.x works unchanged with 0.2.0:
 
 What changed:
 
-* The gem has no dependencies any more: `httparty`, `multipart-post`, `activesupport` and `json` are no longer installed with it. If your app used one of them only through this gem, add it to your Gemfile.
-* A response is a `Kraken::Response` rather than a wrapped HTTParty or Net::HTTP response. `code` is always an Integer, `[]` reads the API fields (not HTTP headers), and `original_response` returns the `Net::HTTPResponse`.
+* Ruby 2.1 or newer is required.
+* The gem has no dependencies any more: `httparty`, `multipart-post`, `activesupport` and `json` are no longer installed with it, and requiring it no longer loads the ActiveSupport core extensions (`Hash#with_indifferent_access`, ...). If your app used one of them only through this gem, add it to your Gemfile.
+* `Kraken::API` no longer includes HTTParty, so its class methods (`Kraken::API.base_uri`, `.post`, `.default_options`, ...) are gone. Use the `base_url:` option to point the client at another server.
+* A response is a `Kraken::Response` rather than a wrapped HTTParty or Net::HTTP response. `code` is always an Integer, `[]` reads the API fields (not HTTP headers), `headers` is a Hash, and `original_response` returns the `Net::HTTPResponse`. The HTTP helpers of those classes (`ok?`, `response`, `request`, ...) are gone, and `success?` now means the API call succeeded, not just that the HTTP status was 2xx.
 * Network errors and timeouts no longer raise `SocketError`, `Errno::*` or `Net::*Timeout`: they return a failed response, or raise `Kraken::ConnectionError` / `Kraken::TimeoutError` with `raise_errors: true`.
-* `async` calls return the `Thread` instead of `nil`, and no longer change `Thread.abort_on_exception` for the whole process.
+* `async` calls return the `Thread` instead of `nil`, and no longer change `Thread.abort_on_exception` for the whole process. When a request fails, the block is now called with the failed response; before, the error was lost and the block was not called.
+* The client waits up to 300 seconds for an answer instead of the 60 seconds of Net::HTTP.
 * An explicit `wait: false` is sent as given instead of being replaced with `wait: true`.
 * Unknown options to `Kraken::API.new` raise `ArgumentError`, so a typo like `timout:` does not go unnoticed.
 

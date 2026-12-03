@@ -20,22 +20,24 @@ Most code written for 0.1.x works unchanged. See "Changed" below and "Upgrading 
 
 ### Fixed
 - Uploads sent the content type `file` for every image and leaked a file descriptor per upload.
-- Requests had no timeout and could hang forever.
 - A non-JSON answer (an HTML error page, an empty body) raised `JSON::ParserError`. It is now reported with its status and an excerpt.
 - `upload` and `url` returned different response types: `code` was a String for uploads and `response['kraked_url']` read an HTTP header.
-- `async` changed `Thread.abort_on_exception` for the whole process and lost errors silently.
+- `async` changed `Thread.abort_on_exception` for the whole process and lost errors silently: the block was never called for a failed request.
 - `wait: false` was replaced with `wait: true`, and `callback_url: nil` sent neither `wait` nor a callback.
 - `user_status` answers unknown credentials with HTTP 404; this is now reported as `AuthenticationError`.
 - A download cut short by the network is reported as `Kraken::ConnectionError` instead of saving a truncated image.
 - The multipart helper defined a top-level `HTTPMultiPart` module and used the deprecated `UploadIO` constant of multipart-post.
 
 ### Changed
-- No runtime dependencies: `httparty`, `multipart-post`, `activesupport` and `json` were dropped in favour of the standard library.
+- Ruby 2.1 or newer is required.
+- No runtime dependencies: `httparty`, `multipart-post`, `activesupport` and `json` were dropped in favour of the standard library. Requiring the gem no longer loads the ActiveSupport core extensions.
+- `Kraken::API` no longer includes HTTParty: its class methods (`base_uri`, `post`, `default_options`, ...) are gone. Use the `base_url:` option.
+- Responses are `Kraken::Response` objects instead of wrapped HTTParty/Net::HTTP responses. `code` is always an Integer, `[]` reads API fields, `headers` is a Hash, the HTTP helpers (`ok?`, `response`, `request`, ...) are gone, and `success?` means the API call succeeded.
 - Network errors return a failed response (or raise `Kraken::ConnectionError`/`Kraken::TimeoutError` with `raise_errors: true`) instead of raising `SocketError`, `Errno::*` or `Net::*Timeout`.
 - `async` calls return the `Thread` instead of `nil`.
 - Unknown options to `Kraken::API.new` raise `ArgumentError`.
 - The User-Agent is now `kraken-ruby/<version> (Ruby/<version>; +https://github.com/kraken-io/kraken-ruby)`.
-- Default timeouts: 10 seconds to connect, 300 seconds for the answer.
+- Default timeouts: 10 seconds to connect (Net::HTTP: 60, none before Ruby 2.3) and 300 seconds for the answer (Net::HTTP: 60).
 
 ## 0.1.3
 
