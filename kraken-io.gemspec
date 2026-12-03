@@ -1,25 +1,26 @@
-# -*- encoding: utf-8 -*-
-$:.push File.expand_path('../lib', __FILE__)
-
-require 'kraken-io/version'
+require File.expand_path('lib/kraken-io/version', __dir__)
 
 Gem::Specification.new do |s|
   s.name        = 'kraken-io'
-  s.version     = Kraken::API::VERSION.dup
-  s.author      = ['Przemek Matylla']
-  s.email       = ['przemek@matylla.pl']
-  s.homepage    = 'http://github.com/kraken-io/kraken-ruby'
-  s.summary     = %q{Ruby gem for interacting with Kraken.io API}
-  s.description = %q{With this gem you can plug into the power and speed of Kraken.io Image Optimizer. https://kraken.io/}
-  s.files       = Dir["lib/**/*.rb"]
+  s.version     = Kraken::VERSION.dup
+  s.authors     = ['Kraken.io', 'Przemek Matylla']
+  s.email       = ['support@kraken.io']
+  s.homepage    = 'https://github.com/kraken-io/kraken-ruby'
+  s.summary     = 'Ruby client for the Kraken.io image optimization API'
+  s.description = 'Optimize, resize and convert images with the Kraken.io API: ' \
+                  'uploads, URLs, image sets, downloads, callbacks and external storage.'
   s.license     = 'MIT'
-  s.add_dependency('json')
-  s.add_dependency('httparty')
-  s.add_dependency('multipart-post')
-  s.add_dependency('activesupport')
-  s.add_development_dependency('rspec')
-  s.add_development_dependency('rspec-its')
-  s.add_development_dependency('webmock', '~> 1.17')
-  s.add_development_dependency('pry')
-  s.add_development_dependency('pry-byebug')
+
+  s.files         = Dir['lib/**/*.rb'] + %w[README.md CHANGELOG.md LICENSE]
+  s.require_paths = ['lib']
+
+  s.required_ruby_version = '>= 2.1'
+
+  s.metadata = {
+    'homepage_uri' => s.homepage,
+    'changelog_uri' => "#{s.homepage}/blob/master/CHANGELOG.md",
+    'bug_tracker_uri' => "#{s.homepage}/issues",
+    'documentation_uri' => 'https://kraken.io/docs/getting-started',
+    'rubygems_mfa_required' => 'true'
+  }
 end

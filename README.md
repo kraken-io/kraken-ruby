@@ -1,482 +1,485 @@
-Ruby Gem for Kraken.io API
-===========
+Official Kraken.io library for Ruby
+===================================
 
-With this Ruby Gem you can plug into the power and speed of [Kraken.io](http://kraken.io/) Image Optimizer.
+[![CI](https://github.com/kraken-io/kraken-ruby/actions/workflows/ci.yml/badge.svg)](https://github.com/kraken-io/kraken-ruby/actions/workflows/ci.yml)
+[![Gem Version](https://img.shields.io/gem/v/kraken-io.svg)](https://rubygems.org/gems/kraken-io)
+
+Plug into the power and speed of the [Kraken.io](https://kraken.io/) Image Optimizer from Ruby: optimize, resize and convert JPEG, PNG, GIF, SVG, WebP, AVIF, HEIC and PDF files, generate image sets, and push the results straight to S3, Google Cloud Storage, Azure, Rackspace or SoftLayer.
 
 * [Installation](#installation)
-* [Getting Started](#getting-started)
+* [Quick start](#quick-start)
 * [Authentication](#authentication)
-* [How To Use](#how-to-use)
-  * [Usage - Image URL](#usage---image-url)
-  * [Usage - Image Upload](#usage---image-upload)
-* [Wait and Callback URL](#wait-and-callback-url)
-  * [Wait Option](#wait-option)
-  * [Callback URL](#callback-url)
-* [Downloading Images](#downloading-images)
-* [Lossy Optimization](#lossy-optimization)
-* [Image Resizing](#image-resizing)
-* [WebP Compression](#webp-compression)
-* [Image Type Conversion](#image-type-conversion)
-* [Preserving Metadata](#preserving-metadata)
-* [External Storage](#external-storage)
-  * [Amazon S3](#amazon-s3)
-  * [Rackspace Cloud Files](#rackspace-cloud-files)
-  * [Microsoft Azure](#microsoft-azure)
-  * [SoftLayer Object Storage](#softlayer-object-storage)
+* [Optimizing images](#optimizing-images)
+  * [From a URL](#from-a-url)
+  * [By uploading](#by-uploading)
+  * [Downloading the result](#downloading-the-result)
+* [Wait or callback](#wait-or-callback)
+* [Optimization options](#optimization-options)
+  * [Lossy optimization and quality](#lossy-optimization-and-quality)
+  * [Resizing](#resizing)
+  * [Image sets (multiple sizes in one request)](#image-sets-multiple-sizes-in-one-request)
+  * [Converting to WebP, AVIF and other formats](#converting-to-webp-avif-and-other-formats)
+  * [Metadata, orientation and chroma subsampling](#metadata-orientation-and-chroma-subsampling)
+  * [PDF compression](#pdf-compression)
+* [External storage](#external-storage)
+* [Account status](#account-status)
+* [Sandbox mode](#sandbox-mode)
+* [Error handling](#error-handling)
+* [Timeouts, retries, proxies and logging](#timeouts-retries-proxies-and-logging)
+* [Background requests](#background-requests)
+* [Upgrading from 0.1.x](#upgrading-from-01x)
+* [Development](#development)
+* [License](#license---mit)
 
 ## Installation
 
-Add this line to your application's Gemfile:
+Add the gem to your Gemfile:
 
-    gem 'kraken-io'
+```ruby
+gem 'kraken-io'
+```
 
-And then execute:
+and run `bundle install`, or install it yourself with `gem install kraken-io`.
 
-    $ bundle
+Supported Ruby versions: **2.1 to 4.0**. The gem has no dependencies outside the Ruby standard library.
 
-Or install it yourself as:
+## Quick start
 
-    $ gem install kraken-io
+```ruby
+require 'kraken-io'
 
-## Getting Started
+kraken = Kraken::API.new(api_key: 'your-api-key', api_secret: 'your-api-secret')
 
-First you need to sign-up for the [Kraken API](http://kraken.io/plans/) and obtain your unique **API Key** and **API Secret**. You will find both under [API Credentials](http://kraken.io/account/api-credentials). Once you have set up your account, you can start using Kraken API in your applications. You can test integration without charge by signing up for the [Developers plan](http://kraken.io/signup/developers).
+result = kraken.upload('photo.jpg', lossy: true)
+
+if result.success?
+  puts "Saved #{result.saved_bytes} bytes"
+  kraken.download(result, 'photo.min.jpg')
+else
+  puts "Failed: #{result.message}"
+end
+```
 
 ## Authentication
 
-The first step is to authenticate to Kraken API by providing your unique API Key and API Secret while creating new Kraken instance:
+Sign up for the [Kraken API](https://kraken.io/plans/) and find your **API Key** and **API Secret** under [API Credentials](https://kraken.io/account/api-credentials).
 
-````ruby
-require 'rubygems'
-require 'kraken-io'
+Pass them to the client, or set the `KRAKEN_API_KEY` and `KRAKEN_API_SECRET` environment variables and create the client without them:
 
-kraken = Kraken::API.new(
-    :api_key => 'your-api-key',
-    :api_secret => 'your-api-secret'
+```ruby
+kraken = Kraken::API.new(api_key: 'your-api-key', api_secret: 'your-api-secret')
+kraken = Kraken::API.new('your-api-key', 'your-api-secret')
+kraken = Kraken::API.new # reads KRAKEN_API_KEY and KRAKEN_API_SECRET
+```
+
+A missing key or secret raises `KeyError`. `Kraken::Client` is another name for `Kraken::API`.
+
+## Optimizing images
+
+Every call returns a `Kraken::Response`. Read the fields as methods or with `[]`, with string or symbol keys, or turn the response into a Hash:
+
+```ruby
+result.success?        # => true
+result.kraked_url      # => "https://dl.kraken.io/..."
+result[:kraked_url]    # same
+result.to_h            # => { "success" => true, "file_name" => "header.jpg", ... }
+result.code            # => 200 (HTTP status)
+```
+
+Options are a Hash with string or symbol keys. If you give neither `wait` nor `callback_url`, the client sends `wait: true`, so the result comes back right away. See [Wait or callback](#wait-or-callback).
+
+### From a URL
+
+The image must be reachable from the internet. HTTP Basic Auth credentials can be part of the URL (`https://user:pass@example.com/image.jpg`).
+
+```ruby
+result = kraken.url('https://example.com/images/header.jpg', lossy: true)
+
+result.success       # => true
+result.file_name     # => "header.jpg"
+result.original_size # => 324520
+result.kraked_size   # => 165358
+result.saved_bytes   # => 159162
+result.kraked_url    # => "https://dl.kraken.io/d1aacd2a2280c2ffc7b4906a09f78f46/header.jpg"
+```
+
+If Kraken.io cannot make the image smaller, `success` is still `true` and `saved_bytes` is `0`.
+
+### By uploading
+
+`upload` takes a path, a `Pathname`, or anything with a `read` method: an open `File`, a `StringIO`, a `Tempfile`, or a file uploaded to your Rails or Rack app.
+
+```ruby
+kraken.upload('/path/to/file.jpg', lossy: true)
+kraken.upload(Pathname.new('file.jpg'))
+kraken.upload(params[:image], lossy: true)                  # Rails: keeps the original file name
+kraken.upload(StringIO.new(image_bytes), { lossy: true }, 'logo.png') # name the file
+
+File.open('file.jpg', 'rb') { |file| kraken.upload(file) }
+```
+
+The file name sent to Kraken.io is taken from the path or the uploaded file, or from the third argument. IOs are read but not closed.
+
+### Downloading the result
+
+Optimized images stay on Kraken.io servers **for one hour only**. Download them instead of linking to them:
+
+```ruby
+result = kraken.url('https://example.com/image.jpg', lossy: true)
+
+kraken.download(result, 'image.min.jpg')    # save to a file (written atomically)
+data = kraken.download(result)              # or get the image as a binary String
+kraken.download(result.kraked_url, io)      # or write it to an IO
+```
+
+`download` raises a `Kraken::Error` if the image cannot be downloaded, for example `Kraken::NotFoundError` after the hour has passed.
+
+With `callback_url` the first response only contains an `id`. Download the image from the result that is posted to your callback URL, as shown below.
+
+## Wait or callback
+
+* **`wait: true`** keeps the connection open until the image is optimized and returns the result.
+* **`callback_url`** returns immediately with an `id`. When the optimization is done, Kraken.io POSTs the result to your URL. Kraken.io recommends this for large files and image sets.
+
+```ruby
+result = kraken.url('https://example.com/image.jpg', callback_url: 'https://your.site/kraken', json: true)
+result.id # => "18fede37617a787649c3f60b9f1f280d"
+```
+
+To use the same callback URL for every request of a client:
+
+```ruby
+kraken.callback_url('https://your.site/kraken')
+```
+
+With `json: true` the result is POSTed as JSON (recommended). Otherwise it is form-encoded. `Kraken.parse_callback` reads both and returns a `Kraken::Response`:
+
+```ruby
+# Rails
+class KrakenController < ApplicationController
+  skip_forgery_protection
+
+  def create
+    result = Kraken.parse_callback(request.raw_post, request.content_type)
+    if result.success?
+      kraken.download(result, Rails.root.join('public', 'images', result.file_name))
+    end
+    head :ok
+  end
+end
+
+# Sinatra
+post '/kraken' do
+  result = Kraken.parse_callback(request.body, request.content_type)
+  # ...
+end
+```
+
+## Optimization options
+
+All options of the [Kraken.io API](https://kraken.io/docs/getting-started) can be passed as they are. The most useful ones are below.
+
+### Lossy optimization and quality
+
+By default Kraken.io optimizes losslessly. Lossy optimization saves up to 90% of the file size with hardly any visible difference. `quality` (1-100) is used only together with `lossy`:
+
+```ruby
+kraken.upload('photo.jpg', lossy: true)
+kraken.upload('photo.jpg', lossy: true, quality: 75)
+```
+
+### Resizing
+
+```ruby
+kraken.upload('photo.jpg', resize: { width: 800, height: 600, strategy: 'auto' })
+```
+
+| Strategy | Parameters | Result |
+|---|---|---|
+| `exact` | `width`, `height` | Exact size, aspect ratio not kept |
+| `portrait` | `height` | Exact height, width follows the aspect ratio |
+| `landscape` | `width` | Exact width, height follows the aspect ratio |
+| `auto` | `width`, `height` | `portrait` or `landscape`, whichever fits |
+| `fit` | `width`, `height`, `crop_mode` | Crops and resizes to fill the box |
+| `crop` | `width`, `height`, `crop_mode`, `x`, `y`, `scale` | Crops to the exact size |
+| `square` | `size` | A square of `size` pixels |
+| `fill` | `width`, `height`, `background` | Fits the image and fills the rest with `background` |
+
+`crop_mode` is one of `c` (default), `n`, `ne`, `e`, `se`, `s`, `sw`, `w`, `nw` (or `t`, `tr`, `r`, `br`, `b`, `bl`, `l`, `tl`). Add `enhance: true` to sharpen heavily downsized images. `portrait`, `landscape` and `auto` never enlarge an image. See the [image resizing docs](https://kraken.io/docs/image-resizing).
+
+### Image sets (multiple sizes in one request)
+
+Pass an Array of up to 10 resize objects, each with a unique `id`. Each object can override `lossy`, `quality` and `sampling_scheme`:
+
+```ruby
+result = kraken.upload('photo.jpg', lossy: true, resize: [
+  { id: 'small', strategy: 'landscape', width: 320 },
+  { id: 'medium', strategy: 'landscape', width: 800 },
+  { id: 'thumb', strategy: 'square', size: 100, quality: 60 },
+  { id: 'original', strategy: 'none' }
+])
+
+result.results.each do |id, image|
+  kraken.download(image, "photo-#{id}.jpg")
+end
+
+# or save every size at once: photo-small.jpg, photo-medium.jpg, ...
+kraken.download_all(result, 'images/')
+```
+
+`download_all` works for single images too, so it can handle any result, for example in a callback. Every size counts against your quota.
+
+### Converting to WebP, AVIF and other formats
+
+```ruby
+kraken.upload('photo.jpg', lossy: true, convert: { format: 'webp' })
+kraken.upload('logo.png', convert: { format: 'jpeg', background: '#ffffff' })
+```
+
+`format` is one of `jpeg`, `png`, `gif`, `webp` or `avif`. `background` (HEX, `rgb()` or `rgba()`, white by default) fills transparent areas when converting to a format without transparency. `keep_extension: true` keeps the original file extension.
+
+The older `webp: true` option still works but is deprecated. Use `convert` instead.
+
+### Metadata, orientation and chroma subsampling
+
+```ruby
+kraken.upload('photo.jpg',
+  preserve_meta: %w[profile date copyright geotag orientation],
+  auto_orient: true,        # rotate according to EXIF, then strip the tag
+  sampling_scheme: '4:4:4'  # JPEG chroma subsampling: 4:2:0 (default), 4:2:2, 4:4:4
 )
-````
+```
 
-## How to use
+All metadata is stripped by default. `preserve_meta` lists what to keep.
 
-You can optimize your images in two ways - by providing an URL of the image you want to optimize or by uploading an image file directly to Kraken API.
+### PDF compression
 
-The first option (image URL) is great for images that are already in production or any other place on the Internet. The second one (direct upload) is ideal for your deployment process, build script or the on-the-fly processing of your user's uploads where you don't have the images available on-line yet.
+PDFs are always compressed lossily. Kraken.io picks the settings from the content, or you can set them:
 
-## Usage - Image URL
+```ruby
+kraken.upload('report.pdf', level: 'ebook', quality: 60, dpi: 150, downsampleType: 'bicubic')
+```
 
-To optimize an image by providing an image URL use the `kraken.url()` method. You will need to provide an `url` to the image, and optionally a `callback_url`. If you don't provide a `callback_url`, then `wait` will be set to true automatically:
+* `level`: `screen`, `ebook`, `printer` or `prepress` (overrides `dpi`)
+* `quality`: JPEG quality of embedded images, 1-100 (default 65)
+* `dpi`: image resolution
+* `downsampleType`: `bicubic`, `average` (default) or `subsample`
 
-````ruby
-data = kraken.url('http://image-url.com/file.jpg')
+See the [PDF compression docs](https://kraken.io/docs/pdf-compression).
 
-if data.success
-    puts 'Success! Optimized image URL: ' + data.kraked_url
-else
-    puts 'Fail. Error message: ' + data.message
+## External storage
+
+Kraken.io can store the optimized image directly in your storage. `kraked_url` then points to the stored file. For image sets, give every resize object a `storage_path`.
+
+**Amazon S3**: `key`, `secret` and `bucket` are required. `region` is required unless the bucket is in `us-east-1`. Optional: `path`, `acl` (`public_read` or `private`), `metadata`, `headers`, `tags`.
+
+```ruby
+kraken.upload('photo.jpg', lossy: true, s3_store: {
+  key: 'your-amazon-access-key',
+  secret: 'your-amazon-secret-key',
+  bucket: 'destination-bucket',
+  region: 'us-east-1',
+  path: 'images/photo.jpg'
+})
+```
+
+**Google Cloud Storage**: `bucket` and `credentials` (the service account JSON as a Hash). Optional: `path`, `acl` (`private` or `publicRead`), `metadata`.
+
+```ruby
+kraken.url('https://example.com/image.png', gcs_store: {
+  bucket: 'your-bucket',
+  path: 'images/image.png',
+  credentials: JSON.parse(File.read('service-account.json'))
+})
+```
+
+**Microsoft Azure**: `account`, `key`, `container`. Optional: `path`, `metadata`, `headers`.
+
+```ruby
+kraken.upload('photo.jpg', azure_store: {
+  account: 'your-account', key: 'your-key', container: 'images', path: 'photo.jpg'
+})
+```
+
+**Rackspace Cloud Files**: `user`, `key`, `container`. Optional: `region` (default `iad`), `path`, `ssl`.
+
+```ruby
+kraken.upload('photo.jpg', cf_store: { user: 'your-user', key: 'your-key', container: 'images' })
+```
+
+**SoftLayer Object Storage**: `user`, `key`, `container`, `region`. Optional: `path`, `cdn_url`.
+
+```ruby
+kraken.upload('photo.jpg', sl_store: {
+  user: 'your-user', key: 'your-key', container: 'images', region: 'ams01'
+})
+```
+
+## Account status
+
+```ruby
+status = kraken.user_status
+
+status.active          # => true
+status.plan_name       # => "Enterprise"
+status.quota_total     # => 64424509440
+status.quota_used      # => 313271610
+status.quota_remaining # => 64111237830
+```
+
+Quota values are in bytes.
+
+## Sandbox mode
+
+In sandbox mode Kraken.io validates your request but does not optimize the image and **does not charge your quota**. The response comes back right away with made-up numbers, even when you give a `callback_url`. Use it to test your integration:
+
+```ruby
+kraken = Kraken::API.new(sandbox: true)                   # every request
+kraken.url('https://example.com/image.jpg', dev: true)    # one request
+```
+
+## Error handling
+
+By default a failed call returns a response with `success?` false, like earlier versions of the gem:
+
+```ruby
+result = kraken.url('https://example.com/missing.jpg')
+unless result.success?
+  puts result.message # => "Image could not be fetched"
+  puts result.code    # => 422
+  result.error        # => #<Kraken::ValidationError: ...>
 end
-````
+```
 
-Depending on if you perform a synchronous request or use a callback URL, in the returned `data` object you will find either the optimization ID or optimization results containing a `success` property, file name, original file size, kraked file size, amount of savings and optimized image URL:
+Create the client with `raise_errors: true` to get exceptions instead. They all derive from `Kraken::Error`:
 
-````ruby
-data.success       #=> true,
-data.file_name     #=> "file.jpg"
-data.original_size #=> 30664
-data.kraked_size   #=> 577
-data.saved_bytes   #=> 30087
-data.kraked_url    #=> "http://dl.kraken.io/d1aacd2a2280c2ffc7b4906a09f78f46/file.jpg"
-````
+| Exception | When |
+|---|---|
+| `Kraken::BadRequestError` | HTTP 400: the request is not valid JSON |
+| `Kraken::AuthenticationError` | HTTP 401: wrong API key or secret |
+| `Kraken::PaymentRequiredError` | HTTP 402: the account is overdue |
+| `Kraken::AccountSuspendedError` | HTTP 403: the account is suspended |
+| `Kraken::NotFoundError` | HTTP 404: e.g. an optimized image that has expired |
+| `Kraken::FileTooLargeError` | HTTP 413: the file is too large for your plan |
+| `Kraken::UnsupportedMediaTypeError` | HTTP 415: unsupported file type |
+| `Kraken::ValidationError` | HTTP 422: wrong or missing option, or the image URL could not be fetched |
+| `Kraken::RateLimitError` | HTTP 429: too many requests |
+| `Kraken::ServerError` | HTTP 5xx: a problem on the Kraken.io side, safe to retry |
+| `Kraken::APIError` | Base class of all of the above, and any other API error |
+| `Kraken::ConnectionError` | The API could not be reached |
+| `Kraken::TimeoutError` | The API did not answer in time |
+| `Kraken::ResponseError` | The API answered with something that is not JSON |
 
-If no savings were found, the API will still return an object containing `"success":true` however, `saved_bytes` will show zero bytes of savings:
+```ruby
+kraken = Kraken::API.new(raise_errors: true)
 
-````ruby
-data.success #=> true
-data.saved_bytes #=> 0
-````
-
-## Usage - Image Upload
-
-If you want to upload your images directly to Kraken API use the `kraken.upload()` method. You will need to provide an absolute path to the file, and optionally, an options hash with a `callback_url`.
-
-In the `data` object you will find the same optimization properties as with `url` option above.
-
-````ruby
-data = kraken.upload('/path/to/image/file.jpg')
-
-if data.success
-    puts 'Success! Optimized image URL: ' + data.kraked_url
-else
-    puts 'Fail. Error message: ' + data.message
+begin
+  kraken.url('https://example.com/missing.jpg')
+rescue Kraken::ValidationError => e
+  puts "Check the request: #{e.message}"
+rescue Kraken::APIError => e
+  puts "API error #{e.status_code}: #{e.message} #{e.data.inspect}"
+rescue Kraken::Error => e
+  puts "Could not talk to Kraken.io: #{e.message}"
 end
-````
+```
 
-## Wait and Callback URL
+Mistakes in your own code (a missing file, an empty URL, options that are not a Hash) always raise `ArgumentError`, `TypeError` or `Errno::ENOENT`.
 
-Kraken gives you two options for fetching optimization results. With the `wait` option set the results will be returned immediately in the response. With `callback_url` the results will be posted to the URL specified in your request. Unless a `callback_url` is set in the options, the kraken gem will use the `wait` option by default to perform synchronous processing.
+## Timeouts, retries, proxies and logging
 
-### Wait option
-
-By default, the `wait` option is turned on for every request to the API, and the connection will be held open until the image has been optimized. Once this is finished you will get an immediate response with a Ruby object containing your optimization results.
-
-**Request:**
-
-````ruby
-data = kraken.url('http://awesome-website.com/images/file.jpg')
-````
-
-**Response**
-
-````ruby
-data.success       #=> true
-data.file_name     #=> "file.jpg"
-data.original_size #=> 324520
-data.kraked_size   #=> 165358
-data.saved_bytes   #=> 159162
-data.kraked_url    #=> "http://dl.kraken.io/d1aacd2a2280c2ffc7b4906a09f78f46/file.jpg"
-````
-
-### Callback URL
-
-With the Callback URL the HTTPS connection will be terminated immediately and a unique `id` will be returned in the response body. After the optimization is finished, Kraken will POST a message to the `callback_url` specified in your request. The ID in the response will reflect the ID in the results posted to your Callback URL.
-
-We recommend [requestb.in](http://requestb.in) as an easy way to capture optimization results for initial testing.
-
-**Request:**
-
-````ruby
-params = {
-    :callback_url => 'http://awesome-website.com/kraken_results'
-}
-
-data = kraken.url('http://awesome-website.com/images/header.jpg', params)
-````
-
-**Response:**
-
-````ruby
-data.id #=> "18fede37617a787649c3f60b9f1f280d"
-````
-
-**Results posted to the Callback URL:**
-
-````ruby
-def kraken_results
-  params[:id]            #=> "18fede37617a787649c3f60b9f1f280d"
-  params[:success]       #=> true
-  params[:file_name]     #=> "header.jpg"
-  params[:original_size] #=> 324520
-  params[:kraked_size]   #=> 165358
-  params[:saved_bytes]   #=> 159162
-  params[:kraked_url]    #=> "http://dl.kraken.io/18fede37617a787649c3f60b9f1f280d/header.jpg"
-end
-````
-
-If you want to set a `callback_url` to be used for *all* subsequent requests coming from a kraken instance, you can set it like this:
-
-````ruby
-kraken.callback_url('http://awesome-website.com/kraken_results')
-data = kraken.url('http://awesome-website.com/images/header.jpg')
-````
-
-## Downloading Images
-
-Remember - never link to optimized images offered to download. You have to download them first, and then replace them in your websites or applications. Due to security reasons optimized images are available on our servers **for one hour** only. You can copy them back to your application with `open-uri` like so:
-
-````ruby
-require 'open-uri'
-
-if request.success
-    File.write('local_file_name.jpg', open(data.kraked_url).read, { :mode => 'wb' })
-end
-````
-
-## Lossy Optimization
-
-When you decide to sacrifice just a small amount of image quality (usually unnoticeable to the human eye), you will be able to save up to 90% of the initial file weight. Lossy optimization will give you outstanding results with just a fraction of image quality loss.
-
-To use lossy optimizations simply set `"lossy" => true` in your request:
-
-````ruby
-kraken.upload('/path/to/image/file.jpg', 'lossy' => true)
-````
-
-### PNG Images
-PNG images will be converted from 24-bit to paletted 8-bit with full alpha channel. This process is called PNG quantization in RGBA format and means the amout of colours used in an image will be reduced to 256 while maintaining all information about alpha transparency.
-
-### JPEG Images
-For lossy JPEG optimizations Kraken will generate multiple copies of a input image with a different quality settings. It will then intelligently pick the one with the best quality to filesize ration. This ensures your JPEG image will be at the smallest size with the highest possible quality, without the need for a human to select the optimal image.
-
-## Image Resizing
-
-Image resizing option is great for creating thumbnails or preview images in your applications. Kraken will first resize the given image and then optimize it with it's vast array of optimization algorythms. The `resize` option needs a few parameters to be passed like desired `width` and/or `height` and a mandatory `strategy` property. For example:
-
-````ruby
-params = {
-    'resize' => {
-        'width' => 100,
-        'height' => 75,
-        'strategy' => 'crop'
-    }
-}
-
-data = kraken.upload('/path/to/image/file.jpg', params)
-
-if data.success
-    puts 'Success! Optimized image URL: ' + data.kraked_url
-else
-    puts 'Fail. Error message: ' + data.message
-end
-````
-
-The `strategy` property can have one of the following values:
-
-- `exact` - Resize by exact width/height. No aspect ratio will be maintained.
-- `portrait` - Exact width will be set, height will be adjusted according to aspect ratio.
-- `landscape` - Exact height will be set, width will be adjusted according to aspect ratio.
-- `auto` - The best strategy (portrait or landscape) will be selected for a given image according to aspect ratio.
-- `crop` - This option will crop your image to the exact size you specify with no distortion.
-- `square` - This strategy will first crop the image by its shorter dimension to make it a square, then resize it to the specified size.
-- `fill` - This strategy allows you to resize the image to fit the specified bounds while preserving the aspect ratio (just like auto strategy). The optional background property allows you to specify a color which will be used to fill the unused portions of the previously specified bounds.
-
-**Please visit our [Image Resizing](https://kraken.io/docs/image-resizing) documentation for details and examples.**
-
-## WebP Compression
-
-WebP is a new image format introduced by Google in 2010 which supports both lossy and lossless compression. According to [Google](https://developers.google.com/speed/webp/), WebP lossless images are **26% smaller** in size compared to PNGs and WebP lossy images are **25-34% smaller** in size compared to JPEG images.
-
-To recompress your PNG or JPEG files into WebP format simply set `"webp": true` flag in your request JSON. You can also optionally set `"lossy": true` flag to leverage WebP's lossy compression:
-
-````ruby
-params = {
-    'webp' => true,
-    'lossy' => true
-}
-````
-
-## Image Type Conversion
-
-Kraken API allows you to easily convert different images from one type/format to another. If, for example, you would like to turn you transparent PNG file into a JPEG with a grey background Kraken API has you covered.
-
-In order to convert between different image types you need to add an extra `convert` object to you request JSON. This object takes three properties:
-
-- `format` with which you specify the file type you want your image converted into.
-- An optional `background` property where you can specify background colour when converting from transparent file formats such as PNG and GIF into a fully opaque format such as JPEG.
-- An optional `keep_extension` property which allows you to keep the original file extension intact regardless of the output image format.
-
-**Mandatory Parameters:**
-- `format` —    The image format you wish to convert your image into. This can accept one of the following values: `jpeg`, `png` or `gif`.
-
-**Optional Parameters:**
-- `background` —    Background image when converting from transparent file formats like PNG or GIF into fully opaque format like JPEG. The background property can be passed in HEX notation `"#f60"` or `"#ff6600"`, RGB `"rgb(255, 0, 0)"` or RGBA `"rgba(91, 126, 156, 0.7)"`. The default background color is white.
-- `keep_extension` —    a boolean value (`true` or `false`) instructing Kraken API whether or not the original extension should be kept in the output filename. For example when converting "image.jpg" into PNG format with this flag turned on the output image name will still be "image.jpg" even though the image has been converted into a PNG. The default value is `false` meaning the correct extension will always be set.
-
-
-## Preserving Metadata
-
-By default Kraken API will **strip all the metadata found in an image** to make the image file as small as it is possible, and in both lossy and lossless modes. Entries like EXIF, XMP and IPTC tags, colour profile information, etc. will be stripped altogether.
-
-However there are situations when you might want to preserve some of the meta information contained in the image, for example, copyright notice or geotags. In order to preserve the most important meta entries add an additional `preserve_meta` array to your request with one or more of the following values:
-
-````js
-{
-    "preserve_meta": ["date", "copyright", "geotag", "orientation", "profile"]
-}
-````
-
-- `profile` - will preserve the ICC colour profile. ICC colour profile information adds unnecessary bloat to images. However, preserving it can be necessary in **extremely rare cases** where removing this information could lead to a change in brightness and/or saturation of the resulting file.
-- `date` - will preserve image creation date.
-- `copyright` - will preserve copyright entries.
-- `geotag` - will preserve location-specific information.
-- `orientation` - will preserve the orientation (rotation) mark.
-
-Example integration:
-
-````ruby
-require 'rubygems'
-require 'kraken-io'
-
+```ruby
 kraken = Kraken::API.new(
-    :api_key => 'your-api-key',
-    :api_secret => 'your-api-secret'
+  open_timeout: 10,    # seconds to connect (default 10)
+  read_timeout: 600,   # seconds to wait for the result (default 300)
+  max_retries: 3,      # retry HTTP 429/5xx and failed connections (default 0)
+  retry_backoff: 1.0,  # 1s, 2s, 4s, ... or what the Retry-After header says
+  proxy: 'http://user:pass@proxy.local:3128', # default: the http_proxy environment variable
+  logger: Rails.logger # retries are logged as warnings, API errors as debug messages
 )
 
-params = {
-  'file' => '/path/to/image/file.jpg',
-  'wait' => true,
-  'preserve_meta' => [ 'profile', 'geotag', 'orientation' ]
-}
+kraken.timeout = 600   # change both timeouts later; nil waits without a limit
+```
 
-data = kraken.upload('/path/to/image/file.jpg', 'lossy' => true)
+Retries are off by default because a request that reached the API may be optimized and charged twice. Read timeouts are never retried, since the API may still be working on the image. Uploads are sent complete on every attempt.
 
-if data.success
-    puts 'Success! Optimized image URL: ' + response.kraked_url
-else
-    puts 'Fail. Error message: ' + data.message
+`base_url` and `user_agent` can be changed too, for example to point the client at a test server.
+
+## Background requests
+
+`async` runs the following requests of a client in a background thread. They return the `Thread` and pass the response to the block. In async mode errors are never raised: the block gets a failed response instead.
+
+```ruby
+thread = kraken.async.url('https://example.com/image.jpg') do |result|
+  puts result.success? ? result.kraked_url : result.message
 end
 
-````
+thread.join  # wait for it, if you need to
+kraken.sync  # back to normal requests
+```
 
-## External Storage
+For many images, a job queue (Sidekiq, Active Job, ...) or the `callback_url` option is usually the better choice.
 
-Kraken API allows you to store optimized images directly in your S3 bucket, Cloud Files container, Azure container or SoftLayer Object Storage container. With just a few additional parameters your optimized images will be pushed to your external storage in no time.
+## Upgrading from 0.1.x
 
-### Amazon S3
+Most code written for 0.1.x works unchanged with 0.2.0:
 
-**Mandatory Parameters:**
-- `key` - Your unique Amazon "Access Key ID".
-- `secret` - Your unique Amazon "Secret Access Key".
-- `bucket` - Name of a destination container on your Amazon S3 account.
+* `Kraken::API.new(api_key: ..., api_secret: ...)`, `url`, `upload`, `callback_url`, `async`/`sync` and block calls still work.
+* Failed calls still return a response with `success` false and a `message`. `data.success`, `data.kraked_url`, `data.id` and the other fields work as before.
 
-**Optional Parameters:**
-- `path` - Destination path in your S3 bucket (e.g. `"images/layout/header.jpg"`). Defaults to root `"/"`.
-- `acl` - Permissions of a destination object. This can be `"public_read"` or `"private"`. Defaults to `"public_read"`.
+What changed:
 
-The above parameters must be passed in a `s3_store` object:
+* Ruby 2.1 or newer is required.
+* The gem has no dependencies any more: `httparty`, `multipart-post`, `activesupport` and `json` are no longer installed with it, and requiring it no longer loads the ActiveSupport core extensions (`Hash#with_indifferent_access`, ...). If your app used one of them only through this gem, add it to your Gemfile.
+* `Kraken::API` no longer includes HTTParty, so its class methods (`Kraken::API.base_uri`, `.post`, `.default_options`, ...) are gone. Use the `base_url:` option to point the client at another server.
+* A response is a `Kraken::Response` rather than a wrapped HTTParty or Net::HTTP response. `code` is always an Integer, `[]` reads the API fields (not HTTP headers), `headers` is a Hash, and `original_response` returns the `Net::HTTPResponse`. The HTTP helpers of those classes (`ok?`, `response`, `request`, ...) are gone, and `success?` now means the API call succeeded, not just that the HTTP status was 2xx.
+* Network errors and timeouts no longer raise `SocketError`, `Errno::*` or `Net::*Timeout`: they return a failed response, or raise `Kraken::ConnectionError` / `Kraken::TimeoutError` with `raise_errors: true`.
+* `async` calls return the `Thread` instead of `nil`, and no longer change `Thread.abort_on_exception` for the whole process. When a request fails, the block is now called with the failed response; before, the error was lost and the block was not called.
+* The client waits up to 300 seconds for an answer instead of the 60 seconds of Net::HTTP.
+* An explicit `wait: false` is sent as given instead of being replaced with `wait: true`.
+* Unknown options to `Kraken::API.new` raise `ArgumentError`, so a typo like `timout:` does not go unnoticed.
 
-````ruby
-params = {
-    's3_store' => {
-        'key' => 'your-amazon-access-key',
-        'secret' => 'your-amazon-secret-key',
-        'bucket' => 'destination-bucket'
-    }
-}
+New: Ruby 2.1 to 4.0 support, `download`, `download_all`, `user_status`, `Kraken.parse_callback`, `sandbox`, `raise_errors` with typed exceptions, timeouts, retries, proxies, logging, credentials from environment variables, uploads from IOs and Rails uploads, and image sets.
 
-data = kraken.upload('/path/to/image/file.jpg', params)
+## Development
 
-if data.success
-    puts 'Success! Optimized image URL: ' + data.kraked_url
-else
-    puts 'Fail. Error message: ' + data.message
-end
-````
+The specs need no API keys and no network access.
 
-The `data` object will contain `kraked_url` method pointing directly to the optimized file location in your Amazon S3 account:
+```bash
+bundle install
+bundle exec rake            # specs
+bundle exec rake coverage   # specs with 100% line and branch coverage required
+bundle exec rake lint       # RuboCop
+scripts/test-matrix.sh      # every supported Ruby (2.1 - 4.0), in the official Docker images
+```
 
-````ruby
-data.kraked_url #=> "http://s3.amazonaws.com/YOUR_CONTAINER/path/to/file.jpg"
-````
+The suite has three layers:
 
-### Rackspace Cloud Files
+* `spec/kraken/`: unit specs against an in-memory transport (`spec/support/fake_transport.rb`).
+* `spec/integration_spec.rb`, `spec/compat_spec.rb` and `spec/kraken/http_spec.rb`: real HTTP against a local stub of the Kraken.io API (`spec/support/stub_server.rb`) for uploads, downloads, timeouts, retries, broken connections and error pages.
+* `spec/live_spec.rb`: the real API, skipped unless `KRAKEN_LIVE=1`. Not part of CI; run it locally.
 
-**Mandatory Parameters:**
-- `user` - Your Rackspace username.
-- `key` - Your unique Cloud Files API Key.
-- `container` - Name of a destination container on your Cloud Files account.
+To run the live specs, put your credentials in a `.env` file (it is git-ignored) or export them:
 
-**Optional Parameters:**
-- `path` - Destination path in your container (e.g. `"images/layout/header.jpg"`). Defaults to root `"/"`.
+```bash
+cat > .env <<'EOF'
+KRAKEN_API_KEY=your-api-key
+KRAKEN_API_SECRET=your-api-secret
+EOF
 
-The above parameters must be passed in a `cf_store` object:
+bundle exec rake live                      # sandbox mode: does not charge your quota
+KRAKEN_LIVE_FULL=1 bundle exec rake live   # also one real optimization and download (charged)
+```
 
-````ruby
-params = {
-    'cf_store' => {
-        'user' => 'your-rackspace-username',
-        'key' => 'your-rackspace-api-key',
-        'container' => 'destination-container'
-    }
-}
+### Releasing
 
-data = kraken.upload('/path/to/image/file.jpg', params)
-
-if data.success
-    puts 'Success! Optimized image URL: ' + response.kraked_url
-else
-    puts 'Fail. Error message: ' + data.message
-end
-````
-
-If your container is CDN-enabled, the optimization results will contain `kraked_url` which points directly to the optimized file location in your Cloud Files account, for example:
-
-````ruby
-data.kraked_url #=> "http://e9ffc04970a269a54eeb-cc00fdd2d4f11dffd931005c9e8de53a.r2.cf1.rackcdn.com/path/to/file.jpg"
-````
-
-If your container is not CDN-enabled `kraked_url` will point to the optimized image URL in the Kraken API:
-
-````ruby
-data.kraked_url #=> "http://dl.kraken.io/ecdfa5c55d5668b1b5fe9e420554c4ee/file.jpg"
-````
-
-### Microsoft Azure
-
-**Mandatory Parameters:**
-- `account` - Your Azure Storage Account.
-- `key` - Your unique Azure Storage Access Key.
-- `container` - Name of a destination container on your Azure account.
-
-**Optional Parameters:**
-- `path` - Destination path in your container (e.g. `"images/layout/header.jpg"`). Defaults to root `"/"`.
-
-The above parameters must be passed in a `azure_store` key:
-
-````ruby
-
-params = {
-    'wait' => true,
-    'azure_store' => {
-        'account' => 'your-azure-account',
-        'key' => 'your-azure-storage-access-key',
-        'container' => 'destination-container'
-    }
-}
-
-data = kraken.upload('/path/to/image/file.jpg', params)
-
-if data.success
-    puts 'Success! Optimized image URL: ' + response.kraked_url
-else
-    puts 'Fail. Error message: ' + data.message
-end
-
-````
-
-### SoftLayer Object Storage
-
-**Mandatory Parameters:**
-- `user` - Your SoftLayer username.
-- `key` - Your SoftLayer API Key.
-- `container` - Name of a destination container on your SoftLayer account.
-- `region` - Short name of the region your container is located in. This can be one of the following: 
-`syd01` `lon02` `mon01` `dal05` `tok02`
-`tor01` `hkg02` `mex01` `par01` `fra02`
-`mil01` `sjc01` `sng01` `mel01` `ams01`
-
-**Optional Parameters:**
-- `path` - Destination path in your container (e.g. "images/layout/header.jpg"). Defaults to root "/".
-- `cdn_url` - A boolean value `true` or `false` instructing Kraken API to return a public CDN URL of your optimized file. Defaults to `false` meaning the non-CDN URL will be returned.
-
-
-The above parameters must be passed in a `sl_store` object:
-
-````ruby
-
-params = {
-    'wait' => true,
-    'sl_store' => {
-        'user' => 'your-softlayer-account',
-        'key' => 'your-softlayer-key',
-        'container' => 'destination-container',
-        'region' => 'your-container-location',
-        'cdn_url' => true,
-        'path' =>'images/layout/header.jpg'
-    }
-}
-
-data = kraken.upload('/path/to/image/file.jpg', params)
-
-if data.success
-    puts 'Success! Optimized image URL: ' + response.kraked_url
-else
-    puts 'Fail. Error message: ' + data.message
-end
-
-````
+1. Set the version in `lib/kraken-io/version.rb` and move the changes in `CHANGELOG.md` under that version.
+2. Merge to `master`.
+3. Publish a GitHub Release with the tag `vX.Y.Z`. The `Publish to RubyGems` workflow runs the specs, builds the gem and pushes it with RubyGems trusted publishing.
 
 ## LICENSE - MIT
 
-Copyright (c) 2013-2015 Nekkra UG
+Copyright (c) 2013-2026 Nekkra UG
 
 Permission is hereby granted, free of charge, to any person
 obtaining a copy of this software and associated documentation
